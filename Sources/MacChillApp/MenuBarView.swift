@@ -3,11 +3,19 @@ import MacChillMonitorCore
 import MacChillCore
 import SwiftUI
 
+private struct PanelContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 struct MenuBarView: View {
     @Bindable var state: AppState
     @Environment(Monitor.self) private var monitor
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
+    @State private var contentHeight: CGFloat = MenuBarView.storedPanelHeight()
 
     var body: some View {
         ScrollView {
@@ -81,20 +89,38 @@ struct MenuBarView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
+            .background(
+                GeometryReader { proxy in
+                    Color.clear.preference(key: PanelContentHeightKey.self, value: proxy.size.height)
+                }
+            )
         }
         .frame(width: 372)
         .frame(height: popoverHeight)
+        .onPreferenceChange(PanelContentHeightKey.self) { height in
+            if abs(height - contentHeight) > 0.5 {
+                contentHeight = height
+                UserDefaults.standard.set(Double(height), forKey: "macchill.panelHeight")
+            }
+        }
         .onAppear {
             Task { await state.refreshStatus() }
         }
     }
 
+    static func storedPanelHeight() -> CGFloat {
+        let saved = UserDefaults.standard.double(forKey: "macchill.panelHeight")
+        return saved > 100 ? CGFloat(saved) : 600
+    }
+
     /// MenuBarExtra's `.window` style sizes itself from the content's ideal height.
-    /// A bare ScrollView reports a tiny ideal height (collapsing the panel), so give it a
-    /// concrete height that adapts to the current screen.
+    /// A bare ScrollView reports a tiny ideal height (collapsing the panel), so measure
+    /// the real content height and use it, capped to what fits on screen (then it scrolls).
     private var popoverHeight: CGFloat {
         let screenHeight = NSScreen.main?.visibleFrame.height ?? 900
-        return min(680, max(420, screenHeight * 0.72))
+        let maxHeight = min(680, max(420, screenHeight * 0.80))
+        guard contentHeight > 0 else { return 240 }
+        return min(maxHeight, max(160, contentHeight))
     }
 
     // MARK: - Header
