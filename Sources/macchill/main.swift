@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import MacChillCore
 
@@ -79,9 +80,155 @@ func printUsage() {
       macchill idle now | dry-run | pause <dur> | resume | on | off | minutes <n>
       macchill hotspot status | connect | dry-run | on | off | ssid <name>
       macchill resume                                 (resume thermal-suspended apps)
+      macchill unlock [--for <duration>]              (password from stdin)
+      macchill lock
       macchill config reload
       macchill help
     """)
+}
+
+func fail(_ message: String, code: Int32 = 1) -> Int32 {
+    fputs("Error: \(message)\n", stderr)
+    return code
+}
+
+func readPasswordFromStdin() -> String? {
+    if isatty(STDIN_FILENO) != 0 {
+        guard let pointer = getpass("Password: ") else { return nil }
+        let value = String(cString: pointer)
+        if value.isEmpty { return nil }
+        return value
+    }
+
+    guard let line = readLine(strippingNewline: true) else { return nil }
+    var value = line
+    if value.hasSuffix("\r") {
+        value.removeLast()
+    }
+    if value.isEmpty { return nil }
+    return value
+}
+
+func handleUnlock(_ args: [String]) -> Int32 {
+    var autoLockSeconds: TimeInterval?
+    var autoLockLabel: String?
+    var index = 0
+
+    while index < args.count {
+        let argument = args[index]
+        if argument == "--for" {
+            guard index + 1 < args.count else {
+                return fail("Usage: macchill unlock [--for <duration>]")
+            }
+            let raw = args[index + 1]
+            guard let parsed = DurationParser.parseSeconds(raw) else {
+                return fail("Invalid duration '\(raw)' (examples: 30m, 2h)")
+            }
+            autoLockSeconds = parsed
+            autoLockLabel = raw
+            index += 2
+            continue
+        }
+
+        if argument.hasPrefix("--for=") {
+            let raw = String(argument.dropFirst("--for=".count))
+            guard let parsed = DurationParser.parseSeconds(raw) else {
+                return fail("Invalid duration '\(raw)' (examples: 30m, 2h)")
+            }
+            autoLockSeconds = parsed
+            autoLockLabel = raw
+            index += 1
+            continue
+        }
+
+        return fail("Usage: macchill unlock [--for <duration>]")
+    }
+
+    guard let locked = ScreenLock.isLocked() else {
+        return fail("Cannot determine the current lock state")
+    }
+
+    if !locked {
+        ScreenLock.cancelScheduledAutoLock()
+        guard let seconds = autoLockSeconds else {
+            print("Screen already unlocked")
+            return 0
+        }
+        guard ScreenLock.scheduleAutoLock(seconds: seconds) else {
+            return fail("Screen already unlocked, but auto-lock could not be scheduled")
+        }
+        let label = autoLockLabel ?? "\(Int(ceil(seconds)))s"
+        print("Screen already unlocked; auto-lock scheduled in \(label)")
+        return 0
+    }
+
+    guard let password = readPasswordFromStdin() else {
+        return fail("Password required on stdin")
+    }
+
+    switch ScreenLock.unlock(password: password) {
+    case .unlocked:
+        ScreenLock.cancelScheduledAutoLock()
+        if let seconds = autoLockSeconds {
+            guard ScreenLock.scheduleAutoLock(seconds: seconds) else {
+                return fail("Screen unlocked, but auto-lock could not be scheduled")
+            }
+            let label = autoLockLabel ?? "\(Int(ceil(seconds)))s"
+            print("Screen unlocked; auto-lock scheduled in \(label)")
+            return 0
+        }
+        print("Screen unlocked")
+        return 0
+    case .alreadyUnlocked:
+        print("Screen already unlocked")
+        return 0
+    case .cuaDriverUnavailable:
+        return fail("CuaDriver not found at \(ScreenLock.cuaDriverPath)")
+    case .stateUnavailable:
+        return fail("Cannot determine the current lock state")
+    case .failed:
+        return fail("Unlock failed: the screen is still locked (wrong password or CuaDriver input failed)", code: 2)
+    }
+}
+
+func handleLock(_ args: [String]) -> Int32 {
+    var afterSeconds: TimeInterval?
+    var index = 0
+
+    while index < args.count {
+        let argument = args[index]
+        guard argument == "--after", index + 1 < args.count else {
+            return fail("Usage: macchill lock")
+        }
+        let raw = args[index + 1]
+        guard let parsed = DurationParser.parseSeconds(raw) else {
+            return fail("Invalid duration '\(raw)'")
+        }
+        afterSeconds = parsed
+        index += 2
+    }
+
+    if let delay = afterSeconds {
+        Thread.sleep(forTimeInterval: delay)
+        ScreenLock.clearOwnScheduledLockFile()
+    } else {
+        ScreenLock.cancelScheduledAutoLock()
+    }
+
+    switch ScreenLock.lock() {
+    case .locked:
+        print("Screen locked")
+        return 0
+    case .alreadyLocked:
+        print("Screen already locked")
+        return 0
+    case .cuaDriverUnavailable:
+        return fail("CuaDriver not found at \(ScreenLock.cuaDriverPath)")
+    case .stateUnavailable:
+        return fail("Cannot determine the current lock state")
+    case .failed:
+        return fail("Lock failed: the screen is still unlocked")
+    }
 }
 
 var rawArgs = Array(CommandLine.arguments.dropFirst())
@@ -97,6 +244,14 @@ let subArgs = Array(rawArgs.dropFirst())
 if cmd == "help" || cmd == "-h" || cmd == "--help" {
     printUsage()
     exit(0)
+}
+
+if cmd == "unlock" {
+    exit(handleUnlock(subArgs))
+}
+
+if cmd == "lock" {
+    exit(handleLock(subArgs))
 }
 
 do {
