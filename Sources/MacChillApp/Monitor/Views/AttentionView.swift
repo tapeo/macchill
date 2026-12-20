@@ -32,7 +32,7 @@ struct AttentionView: View {
                     }
                 }
                 if rules.count > 1 {
-                    Text("+\(rules.count - 1) more")
+                    Text("+\(rules.count - 1) altri")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .help(otherTitles)
@@ -44,9 +44,9 @@ struct AttentionView: View {
     private func actionTitle(_ action: RuleAction) -> String {
         switch action {
         case .cleanup:
-            return "Clean up"
+            return "Pulisci"
         case .quit:
-            return "Quit"
+            return "Chiudi"
         }
     }
 

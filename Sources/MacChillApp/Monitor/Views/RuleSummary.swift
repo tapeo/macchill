@@ -18,15 +18,15 @@ struct RuleSummary {
         }
         switch rule.ruleID {
         case "disk_free":
-            return RuleSummary(title: rule.title, detail: String(format: "%.1f GB free", sample.diskAvailableGB), action: .cleanup)
+            return RuleSummary(title: rule.title, detail: String(format: "%.1f GB liberi", sample.diskAvailableGB), action: .cleanup)
         case "thermal_serious", "thermal_critical":
             return RuleSummary(title: rule.title, detail: thermalText(sample), action: nil)
         case "memory_warning", "memory_critical":
             return RuleSummary(title: rule.title, detail: memoryDetail(sample), action: nil)
         case "swap_high":
-            return RuleSummary(title: rule.title, detail: "\(bytes(sample.swapUsedBytes)) of swap in use", action: nil)
+            return RuleSummary(title: rule.title, detail: "\(bytes(sample.swapUsedBytes)) di swap in uso", action: nil)
         case "system_cpu":
-            return RuleSummary(title: rule.title, detail: String(format: "CPU at %.0f%%", sample.systemCPUPercent), action: nil)
+            return RuleSummary(title: rule.title, detail: String(format: "CPU al %.0f%%", sample.systemCPUPercent), action: nil)
         default:
             return groupSummary(for: rule, sample: sample)
         }
@@ -34,9 +34,9 @@ struct RuleSummary {
 
     static func thermalText(_ sample: Sample) -> String {
         if let temperature = sample.temperatureCelsius {
-            return "\(sample.thermal.title), \(Int(temperature)) °C"
+            return "\(sample.thermal.menuTitle), \(MenuFormat.celsius(temperature))"
         }
-        return sample.thermal.title
+        return sample.thermal.menuTitle
     }
 
     private static func groupSummary(for rule: ActiveRule, sample: Sample) -> RuleSummary {
@@ -58,9 +58,9 @@ struct RuleSummary {
 
     private static func memoryDetail(_ sample: Sample) -> String {
         if let group = sample.groups.max(by: { $0.footprintBytes < $1.footprintBytes }) {
-            return "\(group.displayName) uses \(bytes(group.footprintBytes))"
+            return "\(group.displayName) usa \(bytes(group.footprintBytes))"
         }
-        return "Pressure: \(sample.memoryPressure.title)"
+        return "Pressione memoria: \(sample.memoryPressure.menuTitle)"
     }
 
     private static func bytes(_ value: UInt64) -> String {

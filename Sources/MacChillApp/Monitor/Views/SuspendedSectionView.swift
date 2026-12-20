@@ -6,9 +6,9 @@ struct SuspendedSectionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                MenuSectionHeader(title: "Paused by protection")
+                MenuSectionHeader(title: "Messe in pausa dalla protezione")
                 Spacer()
-                Button("Resume all") { monitor.resumeAllSuspended() }
+                Button("Riprendi tutte") { monitor.resumeAllSuspended() }
                     .controlSize(.small)
             }
             ForEach(monitor.suspendedGroups, id: \.groupID) { group in
@@ -17,7 +17,7 @@ struct SuspendedSectionView: View {
                         .font(.callout)
                         .lineLimit(1)
                     Spacer()
-                    Button("Resume") {
+                    Button("Riprendi") {
                         monitor.resume(groupID: group.groupID)
                     }
                     .controlSize(.small)

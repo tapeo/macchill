@@ -8,7 +8,7 @@ struct LeftoverSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            MenuSectionHeader(title: "Leftover processes")
+            MenuSectionHeader(title: "Processi residui")
             ForEach(monitor.leftovers) { candidate in
                 HStack(alignment: .center, spacing: 8) {
                     Text(candidate.displayName)
@@ -35,13 +35,13 @@ struct LeftoverSectionView: View {
 
     private func actions(for candidate: OrphanCandidate) -> some View {
         Menu {
-            Button("Quit") {
+            Button("Chiudi") {
                 if let group = monitor.latest?.groups.first(where: { $0.id == candidate.groupID }) {
                     monitor.action(.quit, on: group)
                 }
             }
             Divider()
-            Button("Ignore") {
+            Button("Ignora") {
                 monitor.ignoreOrphan(candidate.groupID)
             }
         } label: {
@@ -50,7 +50,7 @@ struct LeftoverSectionView: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Actions")
-        .accessibilityLabel("Actions for \(candidate.displayName)")
+        .help("Azioni")
+        .accessibilityLabel("Azioni per \(candidate.displayName)")
     }
 }

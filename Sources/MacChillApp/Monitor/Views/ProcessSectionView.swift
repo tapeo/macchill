@@ -9,10 +9,10 @@ struct ProcessSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            MenuSectionHeader(title: "Top processes by CPU")
+            MenuSectionHeader(title: "Processi più attivi")
             let groups = Array(sample.topGroups.prefix(4))
             if groups.isEmpty {
-                Text("No processes to show")
+                Text("Nessun processo da mostrare")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {

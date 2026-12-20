@@ -9,55 +9,37 @@ struct ProtectionRowView: View {
     let showInfo: () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 4) {
-                    Text("Thermal protection")
-                        .font(.callout)
-                    Button {
-                        showInfo()
-                    } label: {
-                        Image(systemName: "info.circle")
-                    }
-                    .buttonStyle(.borderless)
-                    .help("How thermal protection works")
-                    .accessibilityLabel("How thermal protection works")
-                }
-                Text(protectionStatus)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        FeatureRow(
+            icon: "thermometer.medium",
+            title: "Protezione termica",
+            status: protectionStatus.text,
+            statusTint: protectionStatus.tint,
+            isOn: binding
+        ) {
+            Button {
+                showInfo()
+            } label: {
+                Image(systemName: "info.circle")
             }
-            Spacer()
-            pauseControl
-            Toggle("Thermal protection", isOn: binding)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .help("Come funziona la protezione termica")
+            .accessibilityLabel("Come funziona la protezione termica")
+
+            PauseMenu(
+                pausedUntil: activePause,
+                isEnabled: monitor.settings.protection.isEnabled,
+                onPause: { date in monitor.pauseProtection(until: date) },
+                onResume: { monitor.resumeProtectionNow() }
+            )
         }
     }
 
-    @ViewBuilder
-    private var pauseControl: some View {
-        if monitor.settings.protection.isEnabled {
-            if monitor.settings.protection.isPaused(at: Date()) {
-                Button("Resume") { monitor.resumeProtectionNow() }
-                    .controlSize(.small)
-            } else {
-                Menu("Pause") {
-                    Button("For 1 hour") {
-                        monitor.pauseProtection(until: Date().addingTimeInterval(3600))
-                    }
-                    Button("Until tomorrow") {
-                        let calendar = Calendar.current
-                        let tomorrow = calendar.startOfDay(for: Date().addingTimeInterval(86_400))
-                        monitor.pauseProtection(until: tomorrow)
-                    }
-                }
-                .menuStyle(.borderlessButton)
-                .controlSize(.small)
-                .fixedSize()
-            }
+    private var activePause: Date? {
+        guard let until = monitor.settings.protection.pausedUntil, until > Date() else {
+            return nil
         }
+        return until
     }
 
     private var binding: Binding<Bool> {
@@ -67,20 +49,20 @@ struct ProtectionRowView: View {
         )
     }
 
-    private var protectionStatus: String {
+    private var protectionStatus: (text: String, tint: Color?) {
         if !monitor.settings.protection.isEnabled {
-            return "Off"
+            return ("Spenta", nil)
         }
-        if let until = monitor.settings.protection.pausedUntil, until > Date() {
-            return "Paused until \(until.formatted(date: .omitted, time: .shortened))"
+        if let until = activePause {
+            return (MenuFormat.pausedUntil(until), .orange)
         }
         switch monitor.presence {
         case .present:
-            return "Standby, you're here"
+            return ("In attesa, sei al Mac", nil)
         case .passive:
-            return "Standby, you're here (video or call)"
+            return ("In attesa, sei al Mac (video o chiamata)", nil)
         case .absent:
-            return "Armed, you're away"
+            return ("Armata, sei lontano", nil)
         }
     }
 }
