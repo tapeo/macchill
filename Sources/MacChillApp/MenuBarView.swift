@@ -83,10 +83,18 @@ struct MenuBarView: View {
             .padding(.vertical, 12)
         }
         .frame(width: 372)
-        .frame(maxHeight: 680)
+        .frame(height: popoverHeight)
         .onAppear {
             Task { await state.refreshStatus() }
         }
+    }
+
+    /// MenuBarExtra's `.window` style sizes itself from the content's ideal height.
+    /// A bare ScrollView reports a tiny ideal height (collapsing the panel), so give it a
+    /// concrete height that adapts to the current screen.
+    private var popoverHeight: CGFloat {
+        let screenHeight = NSScreen.main?.visibleFrame.height ?? 900
+        return min(680, max(420, screenHeight * 0.72))
     }
 
     // MARK: - Header
