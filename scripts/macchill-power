@@ -1,0 +1,80 @@
+#!/bin/sh
+# Privileged helper for MacChill.
+# Installed root:wheel 0755 at /usr/local/libexec/macchill-power.
+# Whitelists ONLY safe power management and System.keychain hotspot connection actions.
+set -eu
+
+cmd="${1:-}"
+
+case "$cmd" in
+  disablesleep)
+    mode="${2:-}"
+    case "$mode" in
+      on)  exec /usr/bin/pmset -a disablesleep 1 ;;
+      off) exec /usr/bin/pmset -a disablesleep 0 ;;
+      *)   echo "Usage: macchill-power disablesleep on|off" >&2; exit 2 ;;
+    esac
+    ;;
+  lowpowermode)
+    mode="${2:-}"
+    case "$mode" in
+      on)  exec /usr/bin/pmset -b lowpowermode 1 ;;
+      off) exec /usr/bin/pmset -b lowpowermode 0 ;;
+      *)   echo "Usage: macchill-power lowpowermode on|off" >&2; exit 2 ;;
+    esac
+    ;;
+  hotspot-connect)
+    iface="${2:-}"
+    ssid="${3:-}"
+    case "$iface" in
+      en[0-9]|en[0-9][0-9]) ;;
+      *) echo "Invalid Wi-Fi interface: $iface" >&2; exit 2 ;;
+    esac
+    if [ -z "$ssid" ] || [ "${#ssid}" -gt 64 ]; then
+      echo "Invalid SSID" >&2
+      exit 2
+    fi
+    # Reject control chars / newlines in SSID
+    case "$ssid" in
+      *"$(printf '\n')"*|*"$(printf '\r')"*)
+        echo "Invalid SSID characters" >&2
+        exit 2
+        ;;
+    esac
+
+    # Ensure Wi-Fi radio is on
+    /usr/sbin/networksetup -setairportpower "$iface" on >/dev/null 2>&1 || true
+
+    # Fetch saved AirPort password directly from System.keychain (never printed).
+    pw=""
+    pw="$(/usr/bin/security find-generic-password -s "AirPort" -a "$ssid" -w /Library/Keychains/System.keychain 2>/dev/null || true)"
+    if [ -z "$pw" ]; then
+      pw="$(/usr/bin/security find-generic-password -D "AirPort network password" -a "$ssid" -w /Library/Keychains/System.keychain 2>/dev/null || true)"
+    fi
+
+    if [ -n "$pw" ]; then
+      out="$(/usr/sbin/networksetup -setairportnetwork "$iface" "$ssid" "$pw" 2>&1)" || {
+        echo "$out" >&2
+        exit 1
+      }
+    else
+      out="$(/usr/sbin/networksetup -setairportnetwork "$iface" "$ssid" 2>&1)" || {
+        echo "$out" >&2
+        exit 1
+      }
+    fi
+
+    case "$out" in
+      *"Could not find network"*|*"Failed to join"*|*"Error"*)
+        echo "$out" >&2
+        exit 1
+        ;;
+    esac
+    echo "Joined $ssid on $iface"
+    exit 0
+    ;;
+  *)
+    echo "Usage: macchill-power {disablesleep|lowpowermode|hotspot-connect} ..." >&2
+    exit 2
+    ;;
+esac
