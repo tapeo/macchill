@@ -106,40 +106,4 @@ public enum CacheCleaner {
         return "Failed with status \(result.status)"
     }
 }
-
-public enum LargeFileScanner {
-    public static func filesLargerThan(bytes: Int64, in root: URL, limit: Int = 50, excluding excludedPaths: [String] = []) -> [URL] {
-        let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .fileSizeKey, .isRegularFileKey]
-        guard let enumerator = FileManager.default.enumerator(
-            at: root,
-            includingPropertiesForKeys: Array(keys),
-            options: [.skipsHiddenFiles],
-            errorHandler: { _, _ in true }
-        ) else {
-            return []
-        }
-        var results: [URL] = []
-        for case let fileURL as URL in enumerator {
-            if excludedPaths.contains(fileURL.path) {
-                enumerator.skipDescendants()
-                continue
-            }
-            guard let values = try? fileURL.resourceValues(forKeys: keys), values.isRegularFile == true else {
-                continue
-            }
-            let size = Int64(values.totalFileAllocatedSize ?? values.fileSize ?? 0)
-            if size >= bytes {
-                results.append(fileURL)
-                if results.count >= limit {
-                    break
-                }
-            }
-        }
-        return results.sorted { lhs, rhs in
-            let left = (try? lhs.resourceValues(forKeys: keys).totalFileAllocatedSize) ?? 0
-            let right = (try? rhs.resourceValues(forKeys: keys).totalFileAllocatedSize) ?? 0
-            return left > right
-        }
-    }
-}
 #endif

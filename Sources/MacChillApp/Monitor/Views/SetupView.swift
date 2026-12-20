@@ -29,7 +29,7 @@ struct SetupView: View {
             }
             step(
                 title: "Full disk access (optional)",
-                detail: "Without it MacChill never looks inside Desktop, Documents, Downloads, Movies, Pictures, Music or your Library caches, so macOS never asks about them. With it, MacChill also watches those folders for large files and growth.",
+                detail: "Without it MacChill never looks inside your Library caches or Xcode folders, so macOS never asks about them. With it, Cleanup can measure and remove only the folders it knows.",
                 button: "Open settings",
                 completed: hasFullDiskAccess,
                 buttonEnabled: !hasFullDiskAccess

@@ -26,12 +26,6 @@ final class AppSettingsStore {
     var weeklySummaryEnabled: Bool {
         didSet { persist() }
     }
-    var largeFileThresholdGB: Double {
-        didSet { persist() }
-    }
-    var excludedFolders: [String] {
-        didSet { persist() }
-    }
     var didSetup: Bool {
         didSet { persist() }
     }
@@ -43,10 +37,6 @@ final class AppSettingsStore {
         let storedSettings = Self.read(AppSettings.self, key: "macchill.appSettings") ?? .defaults
         let storedProtection = Self.read(ProtectionSettings.self, key: "macchill.protection") ?? .defaults
         let storedPresence = Self.read(PresenceSettings.self, key: "macchill.presence") ?? .defaults
-        var threshold = defaults.double(forKey: "macchill.largeFileGB")
-        if threshold == 0 {
-            threshold = 1
-        }
 
         self.settings = storedSettings
         self.protection = storedProtection
@@ -54,8 +44,6 @@ final class AppSettingsStore {
         self.launchAtLogin = defaults.bool(forKey: "macchill.launchAtLogin")
         self.sampleFast = defaults.bool(forKey: "macchill.sampleFast")
         self.weeklySummaryEnabled = defaults.bool(forKey: "macchill.weeklySummary")
-        self.largeFileThresholdGB = threshold
-        self.excludedFolders = defaults.stringArray(forKey: "macchill.excludedFolders") ?? []
         self.didSetup = defaults.bool(forKey: "macchill.didSetup")
     }
 
@@ -66,8 +54,6 @@ final class AppSettingsStore {
         defaults.set(launchAtLogin, forKey: "macchill.launchAtLogin")
         defaults.set(sampleFast, forKey: "macchill.sampleFast")
         defaults.set(weeklySummaryEnabled, forKey: "macchill.weeklySummary")
-        defaults.set(largeFileThresholdGB, forKey: "macchill.largeFileGB")
-        defaults.set(excludedFolders, forKey: "macchill.excludedFolders")
         defaults.set(didSetup, forKey: "macchill.didSetup")
         onChange?()
     }

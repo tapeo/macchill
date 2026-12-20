@@ -5,7 +5,6 @@ import UserNotifications
 
 public enum NotificationCategory: String, Sendable {
     case processAlert = "process_alert"
-    case fileAlert = "file_alert"
     case systemAlert = "system_alert"
     case protectionAlert = "protection_alert"
     case protectionReturn = "protection_return"
@@ -20,9 +19,6 @@ public enum NotificationAction: String, Sendable {
     case resumeAll = "macchill.resume_all"
     case turnOffProtection = "macchill.turn_off_protection"
     case sleepDisplay = "macchill.sleep_display"
-    case showInFinder = "macchill.show_in_finder"
-    case moveToTrash = "macchill.move_to_trash"
-    case ignoreFolder = "macchill.ignore_folder"
     case openMacChill = "macchill.open"
     case relaunch = "macchill.relaunch"
     case keepPaused = "macchill.keep_paused"
@@ -36,11 +32,6 @@ public enum NotificationCategories {
             UNNotificationAction(identifier: NotificationAction.quit.rawValue, title: "Quit", options: [.destructive]),
             UNNotificationAction(identifier: NotificationAction.sleepDisplay.rawValue, title: "Sleep display", options: []),
             UNNotificationAction(identifier: NotificationAction.ignoreHour.rawValue, title: "Ignore for 1 hour", options: []),
-        ]
-        let fileActions: [UNNotificationAction] = [
-            UNNotificationAction(identifier: NotificationAction.showInFinder.rawValue, title: "Show in Finder", options: []),
-            UNNotificationAction(identifier: NotificationAction.moveToTrash.rawValue, title: "Move to Trash", options: [.destructive]),
-            UNNotificationAction(identifier: NotificationAction.ignoreFolder.rawValue, title: "Ignore this folder", options: []),
         ]
         let systemActions: [UNNotificationAction] = [
             UNNotificationAction(identifier: NotificationAction.openMacChill.rawValue, title: "Open MacChill", options: [.foreground]),
@@ -64,7 +55,6 @@ public enum NotificationCategories {
 
         return [
             UNNotificationCategory(identifier: NotificationCategory.processAlert.rawValue, actions: processActions, intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: NotificationCategory.fileAlert.rawValue, actions: fileActions, intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: NotificationCategory.systemAlert.rawValue, actions: systemActions, intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: NotificationCategory.protectionAlert.rawValue, actions: protectionActions, intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: NotificationCategory.protectionReturn.rawValue, actions: returnActions, intentIdentifiers: [], options: []),

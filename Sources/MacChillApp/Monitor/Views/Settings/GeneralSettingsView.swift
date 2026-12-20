@@ -19,14 +19,6 @@ struct GeneralSettingsView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            Section("Files") {
-                HStack {
-                    Text("Notify for files larger than")
-                    TextField("GB", value: $settings.largeFileThresholdGB, format: .number)
-                        .frame(width: 60)
-                    Text("GB")
-                }
-            }
             Section("Summary") {
                 Toggle("Weekly summary notification", isOn: $settings.weeklySummaryEnabled)
             }

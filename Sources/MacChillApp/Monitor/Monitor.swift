@@ -28,7 +28,6 @@ final class Monitor {
     let settings: AppSettingsStore
     let registry = SuspendedProcessRegistry()
     let notifier: Notifier
-    private let storage: StorageWatcher
 
     private let sampler = Sampler()
     private let presenceMonitor = PresenceMonitor()
@@ -48,7 +47,6 @@ final class Monitor {
         let notifier = Notifier()
         self.settings = settings
         self.notifier = notifier
-        self.storage = StorageWatcher(notifier: notifier, settings: settings)
         loadIgnoreList()
         loadHistory()
         notifier.onSend = { [weak self] payload in
@@ -249,7 +247,6 @@ final class Monitor {
             leftovers = OrphanFinder.candidates(groups: sample.groups)
                 .filter { !ignoredOrphans.contains($0.groupID) }
         }
-        storage.handle(now: sample.date)
         if let last = lastHistorySaveAt {
             if sample.date.timeIntervalSince(last) > 600 {
                 saveHistory()
