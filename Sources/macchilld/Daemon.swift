@@ -27,6 +27,16 @@ final class MacChillDaemon: @unchecked Sendable {
     private var lastSshCount = 0
     private var lastMediaActive = false
 
+    private struct FileStamp: Equatable {
+        let modified: Date?
+        let size: Int64?
+    }
+    private var cachedSuspendedNames: [String]?
+    private var suspendedStamp = FileStamp(modified: nil, size: nil)
+
+    private let statusLock = NSLock()
+    private var cachedStatus: DaemonStatus?
+
     private let stateQueue = DispatchQueue(label: "dev.corami.macchill.state")
 
     init(config: MacChillConfig) {
@@ -49,9 +59,17 @@ final class MacChillDaemon: @unchecked Sendable {
             }
         }
 
+        // Initial tick before opening the socket so `status` has a snapshot right away.
+        stateQueue.sync { [weak self] in
+            self?.tick()
+        }
+
         let server = UnixSocketServer(socketPath: MacChillPaths.socketPath) { [weak self] req in
             guard let self else {
                 return IPCResponse(ok: false, message: "Daemon shutting down")
+            }
+            if req.command.lowercased() == "status" {
+                return self.cachedStatusResponse()
             }
             return self.stateQueue.sync {
                 self.handle(request: req)
@@ -59,11 +77,6 @@ final class MacChillDaemon: @unchecked Sendable {
         }
         try server.start()
         self.socketServer = server
-
-        // Initial tick immediately
-        stateQueue.async { [weak self] in
-            self?.tick()
-        }
 
         startTimer()
     }
@@ -103,11 +116,7 @@ final class MacChillDaemon: @unchecked Sendable {
         }
         lastSwapUsedGB = Double(MemoryReader.swapUsedBytes()) / 1_073_741_824.0
         lastDiskFreeGB = Double(DiskReader.state().availableBytes) / 1_000_000_000.0
-        if let entries = try? JSONFileStore.load([SuspendedProcessEntry].self, from: SupportDirectory.url(file: "suspended.json")) {
-            lastSuspendedNames = Array(Set(entries.map(\.reason))).sorted()
-        } else {
-            lastSuspendedNames = []
-        }
+        lastSuspendedNames = loadSuspendedNames()
         lastHidIdle = SystemProbes.readHidIdleSeconds()
         lastSshCount = SystemProbes.readSshSessionCount()
         lastMediaActive = SystemProbes.isMediaActive()
@@ -121,11 +130,62 @@ final class MacChillDaemon: @unchecked Sendable {
             mediaActive: lastMediaActive
         )
         hotspotManager.tick(config: config.hotspotFallback, battery: lastBattery)
+        _ = buildStatus()
+    }
+
+    private func loadSuspendedNames() -> [String] {
+        let url = SupportDirectory.url(file: "suspended.json")
+        let stamp = fileStamp(at: url)
+        if stamp == suspendedStamp, let cached = cachedSuspendedNames {
+            return cached
+        }
+        let names: [String]
+        if let entries = try? JSONFileStore.load([SuspendedProcessEntry].self, from: url) {
+            names = Array(Set(entries.map(\.reason))).sorted()
+        } else {
+            names = []
+        }
+        suspendedStamp = stamp
+        cachedSuspendedNames = names
+        return names
+    }
+
+    private func fileStamp(at url: URL) -> FileStamp {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else {
+            return FileStamp(modified: nil, size: nil)
+        }
+        return FileStamp(
+            modified: attrs[.modificationDate] as? Date,
+            size: (attrs[.size] as? NSNumber)?.int64Value
+        )
+    }
+
+    private func storeCachedStatus(_ status: DaemonStatus) {
+        statusLock.lock()
+        cachedStatus = status
+        statusLock.unlock()
+    }
+
+    private func currentCachedStatus() -> DaemonStatus? {
+        statusLock.lock()
+        defer { statusLock.unlock() }
+        return cachedStatus
+    }
+
+    private func cachedStatusResponse() -> IPCResponse {
+        if let status = currentCachedStatus() {
+            return IPCResponse(ok: true, message: "ok", status: status)
+        }
+        return stateQueue.sync {
+            tick()
+            let status = currentCachedStatus() ?? buildStatus()
+            return IPCResponse(ok: true, message: "ok", status: status)
+        }
     }
 
     private func buildStatus() -> DaemonStatus {
         let running = idleCleaner.runningTargets(config: config.idleCleaner, sshActive: lastSshCount > 0).map { $0.1 }
-        return DaemonStatus(
+        let status = DaemonStatus(
             daemonVersion: Self.version,
             pid: getpid(),
             uptimeSeconds: Int(Date().timeIntervalSince(startedAt)),
@@ -172,6 +232,8 @@ final class MacChillDaemon: @unchecked Sendable {
             diskFreeGB: lastDiskFreeGB,
             suspendedProcesses: lastSuspendedNames
         )
+        storeCachedStatus(status)
+        return status
     }
 
     private func persistConfig() -> String? {
@@ -192,8 +254,11 @@ final class MacChillDaemon: @unchecked Sendable {
             return IPCResponse(ok: true, message: "pong")
 
         case "status":
+            if let status = currentCachedStatus() {
+                return IPCResponse(ok: true, message: "ok", status: status)
+            }
             tick()
-            return IPCResponse(ok: true, message: "ok", status: buildStatus())
+            return IPCResponse(ok: true, message: "ok", status: currentCachedStatus() ?? buildStatus())
 
         case "awake":
             guard let sub = args.first?.lowercased() else {

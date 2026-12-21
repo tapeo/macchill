@@ -11,6 +11,13 @@ final class IdleCleaner {
     private(set) var didRunForCurrentCycle = false
     private var lastWakeAt = Date(timeIntervalSince1970: 0)
 
+    private struct FileStamp: Equatable {
+        let modified: Date?
+        let size: Int64?
+    }
+    private var lastClosedCache: LastClosedBatch?
+    private var lastClosedStamp = FileStamp(modified: nil, size: nil)
+
     func markWake() {
         lastWakeAt = Date()
         didWarnForCurrentCycle = false
@@ -180,8 +187,25 @@ final class IdleCleaner {
     }
 
     func loadLastClosed() -> LastClosedBatch? {
-        guard let data = try? Data(contentsOf: MacChillPaths.lastClosedFile) else { return nil }
-        return try? JSONDecoder().decode(LastClosedBatch.self, from: data)
+        let url = MacChillPaths.lastClosedFile
+        let stamp = fileStamp(at: url)
+        if stamp == lastClosedStamp, let cached = lastClosedCache {
+            return cached
+        }
+        let batch = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(LastClosedBatch.self, from: $0) }
+        lastClosedStamp = stamp
+        lastClosedCache = batch
+        return batch
+    }
+
+    private func fileStamp(at url: URL) -> FileStamp {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else {
+            return FileStamp(modified: nil, size: nil)
+        }
+        return FileStamp(
+            modified: attrs[.modificationDate] as? Date,
+            size: (attrs[.size] as? NSNumber)?.int64Value
+        )
     }
 
     private func saveLastClosed(_ batch: LastClosedBatch) {
@@ -190,6 +214,8 @@ final class IdleCleaner {
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         if let data = try? enc.encode(batch) {
             try? data.write(to: MacChillPaths.lastClosedFile, options: .atomic)
+            lastClosedCache = batch
+            lastClosedStamp = fileStamp(at: MacChillPaths.lastClosedFile)
         }
     }
 }
