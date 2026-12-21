@@ -3,7 +3,9 @@ import Foundation
 import MacChillCore
 
 func sendIPC(_ request: IPCRequest) throws -> IPCResponse {
-    try IPCClient.send(request)
+    let sub = request.args.first?.lowercased() ?? ""
+    let isSlowHotspot = request.command.lowercased() == "hotspot" && (sub == "connect" || sub == "dry-run")
+    return try IPCClient.send(request, timeoutSeconds: isSlowHotspot ? 35 : 5)
 }
 
 func formatDuration(_ seconds: Int) -> String {
@@ -63,9 +65,16 @@ func printStatusHuman(_ s: DaemonStatus) {
 
     let netText = s.networkOnline ? "online (ip=\(s.wifiIPv4 ?? "wired"))" : "OFFLINE (\(formatDuration(s.offlineSeconds)))"
     let hsTag = s.hotspotDryRun ? " [dry-run]" : ""
-    print("  Hotspot      : \(s.hotspotEnabled ? "on" : "off")\(hsTag)  net=\(netText)  ssid=\"\(s.hotspotSsid)\"")
-    if let res = s.hotspotLastResult {
+    let hsIface = s.hotspotInterface ?? "?"
+    print("  Hotspot      : \(s.hotspotEnabled ? "on" : "off")\(hsTag)  net=\(netText)  target=\"\(s.hotspotSsid)\"  iface=\(hsIface)  helper=\(s.privilegedHelperInstalled ? "installed" : "MISSING")")
+    if let attempt = s.hotspotLastEventAt ?? s.hotspotLastAttemptAt {
+        let attemptText = attempt.formatted(date: .abbreviated, time: .standard)
+        print("  Hotspot Last : [\(attemptText)] \(s.hotspotLastResult ?? "(no result)")")
+    } else if let res = s.hotspotLastResult {
         print("  Hotspot Last : \(res)")
+    }
+    if s.hotspotLastResult != nil, s.hotspotLastOK == false, !s.networkOnline {
+        print("  Hotspot Hint : controlla helper/sudoers, SSID/interfaccia e password nel Keychain di sistema (log: \(MacChillPaths.logFile.path))")
     }
 }
 
@@ -79,6 +88,8 @@ func printUsage() {
       macchill lid on | off                           (closed-lid SleepDisabled)
       macchill idle now | dry-run | pause <dur> | resume | on | off | minutes <n>
       macchill hotspot status | connect | dry-run | on | off | ssid <name>
+      macchill hotspot max-attempts <n|off> | max-duration <duration|off>
+      macchill hotspot password [clear]                 (password from stdin)
       macchill resume                                 (resume thermal-suspended apps)
       macchill unlock [--for <duration>]              (password from stdin)
       macchill lock
@@ -191,6 +202,39 @@ func handleUnlock(_ args: [String]) -> Int32 {
     }
 }
 
+func handleHotspotPassword(_ args: [String], jsonOutput: Bool) -> Int32 {
+    let clear = args.first?.lowercased() == "clear" || args.first?.lowercased() == "--clear"
+    let request: IPCRequest
+    if clear {
+        request = IPCRequest(command: "hotspot", args: ["clear-password"])
+    } else {
+        guard let password = readPasswordFromStdin() else {
+            return fail("Password required on stdin")
+        }
+        request = IPCRequest(command: "hotspot", args: ["set-password", password])
+    }
+
+    do {
+        let resp = try sendIPC(request)
+        if jsonOutput {
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+            enc.dateEncodingStrategy = .iso8601
+            if let data = try? enc.encode(resp), let str = String(data: data, encoding: .utf8) {
+                print(str)
+            }
+            return resp.ok ? 0 : 1
+        }
+        if !resp.ok {
+            return fail(resp.message)
+        }
+        print(resp.message)
+        return 0
+    } catch {
+        return fail(error.localizedDescription, code: 2)
+    }
+}
+
 func handleLock(_ args: [String]) -> Int32 {
     var afterSeconds: TimeInterval?
     var index = 0
@@ -252,6 +296,10 @@ if cmd == "unlock" {
 
 if cmd == "lock" {
     exit(handleLock(subArgs))
+}
+
+if cmd == "hotspot", subArgs.first?.lowercased() == "password" {
+    exit(handleHotspotPassword(Array(subArgs.dropFirst()), jsonOutput: jsonOutput))
 }
 
 do {

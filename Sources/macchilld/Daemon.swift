@@ -160,8 +160,12 @@ final class MacChillDaemon: @unchecked Sendable {
             hotspotEnabled: config.hotspotFallback.enabled,
             hotspotDryRun: config.hotspotFallback.dryRun,
             hotspotSsid: config.hotspotFallback.ssid,
+            hotspotInterface: config.hotspotFallback.wifiInterface,
             hotspotLastAttemptAt: hotspotManager.lastAttemptAt,
+            hotspotLastEventAt: hotspotManager.lastEventAt,
             hotspotLastResult: hotspotManager.lastResult,
+            hotspotLastOK: hotspotManager.lastOK,
+            hotspotHasLocalPassword: !config.hotspotFallback.password.isEmpty,
             dieTempCelsius: lastDieTempCelsius,
             memoryPressure: lastMemoryPressure,
             swapUsedGB: lastSwapUsedGB,
@@ -279,7 +283,7 @@ final class MacChillDaemon: @unchecked Sendable {
 
         case "hotspot":
             guard let sub = args.first?.lowercased() else {
-                return IPCResponse(ok: false, message: "Usage: hotspot status|connect|dry-run|on|off|ssid <name>")
+                return IPCResponse(ok: false, message: "Usage: hotspot status|connect|dry-run|on|off|ssid <name>|max-attempts <n|off>|max-duration <dur|off>|set-password|clear-password")
             }
             switch sub {
             case "status":
@@ -306,6 +310,51 @@ final class MacChillDaemon: @unchecked Sendable {
                 config.hotspotFallback.ssid = args.dropFirst().joined(separator: " ")
                 if let err = persistConfig() { return IPCResponse(ok: false, message: err) }
                 return IPCResponse(ok: true, message: "Hotspot SSID set to '\(config.hotspotFallback.ssid)'", status: buildStatus())
+            case "set-password":
+                guard args.count >= 2, !args[1].isEmpty else {
+                    return IPCResponse(ok: false, message: "Password required (use: macchill hotspot password)")
+                }
+                config.hotspotFallback.password = args[1]
+                if let err = persistConfig() { return IPCResponse(ok: false, message: err) }
+                return IPCResponse(ok: true, message: "Hotspot password saved locally", status: buildStatus())
+            case "clear-password":
+                config.hotspotFallback.password = ""
+                if let err = persistConfig() { return IPCResponse(ok: false, message: err) }
+                return IPCResponse(ok: true, message: "Hotspot password cleared (Keychain will be used)", status: buildStatus())
+            case "max-attempts":
+                guard args.count >= 2 else {
+                    return IPCResponse(ok: false, message: "Usage: hotspot max-attempts <n|off>")
+                }
+                let raw = args[1].lowercased()
+                let value: Int
+                if raw == "off" || raw == "unlimited" {
+                    value = 0
+                } else if let n = Int(raw), n >= 0 {
+                    value = n
+                } else {
+                    return IPCResponse(ok: false, message: "Usage: hotspot max-attempts <n|off>")
+                }
+                config.hotspotFallback.maxAttempts = value
+                if let err = persistConfig() { return IPCResponse(ok: false, message: err) }
+                let desc = value == 0 ? "unlimited" : "\(value)"
+                return IPCResponse(ok: true, message: "Hotspot max attempts set to \(desc)", status: buildStatus())
+            case "max-duration":
+                guard args.count >= 2 else {
+                    return IPCResponse(ok: false, message: "Usage: hotspot max-duration <duration|off> (e.g. 10m, 2h)")
+                }
+                let raw = args[1].lowercased()
+                let value: Int
+                if raw == "off" || raw == "unlimited" || raw == "0" {
+                    value = 0
+                } else if let secs = DurationParser.parseSeconds(raw) {
+                    value = max(1, Int(secs.rounded()))
+                } else {
+                    return IPCResponse(ok: false, message: "Usage: hotspot max-duration <duration|off> (e.g. 10m, 2h)")
+                }
+                config.hotspotFallback.maxDurationSeconds = value
+                if let err = persistConfig() { return IPCResponse(ok: false, message: err) }
+                let desc = value == 0 ? "unlimited" : "\(value)s"
+                return IPCResponse(ok: true, message: "Hotspot max duration set to \(desc)", status: buildStatus())
             default:
                 return IPCResponse(ok: false, message: "Unknown hotspot subcommand '\(sub)'")
             }

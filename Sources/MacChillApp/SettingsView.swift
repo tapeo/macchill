@@ -325,20 +325,150 @@ struct SettingsView: View {
 
     // MARK: - Tab 4: Hotspot Fallback
 
+    private var hotspotMaxAttemptsLabel: String {
+        let n = draft.hotspotFallback.maxAttempts
+        return n == 0 ? "Tentativi massimi: illimitati" : "Tentativi massimi: \(n)"
+    }
+
+    private var hotspotMaxDurationLabel: String {
+        let secs = draft.hotspotFallback.maxDurationSeconds
+        if secs == 0 { return "Durata massima retry: illimitata" }
+        if secs % 60 == 0 { return "Durata massima retry: \(secs / 60)m" }
+        return "Durata massima retry: \(secs)s"
+    }
+
+    private func hotspotNetworkText(_ status: DaemonStatus) -> String {
+        if status.networkOnline {
+            if let ip = status.wifiIPv4 {
+                return "Online · \(ip)"
+            }
+            return "Online (Ethernet o altro)"
+        }
+        return "Offline da \(AppState.formatDuration(status.offlineSeconds))"
+    }
+
+    private func hotspotAttemptText(_ date: Date?) -> String {
+        guard let date else { return "Nessun tentativo" }
+        return date.formatted(date: .abbreviated, time: .standard)
+    }
+
+    private func hotspotResultTint(_ status: DaemonStatus) -> Color {
+        guard let ok = status.hotspotLastOK else { return .gray }
+        if ok { return .green }
+        if (status.hotspotLastResult ?? "").lowercased().contains("skipped") { return .orange }
+        return .red
+    }
+
+    @ViewBuilder
+    private func hotspotDiagnosticRow(_ label: String, value: String, tint: Color? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(label)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 12)
+            if let tint {
+                Text(value)
+                    .foregroundStyle(tint)
+                    .multilineTextAlignment(.trailing)
+                    .textSelection(.enabled)
+            } else {
+                Text(value)
+                    .multilineTextAlignment(.trailing)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    private var hotspotDiagnosticsSection: some View {
+        Section("Stato & Diagnostica") {
+            if let s = state.status {
+                hotspotDiagnosticRow("Rete", value: hotspotNetworkText(s))
+                hotspotDiagnosticRow(
+                    "Helper privilegiato",
+                    value: s.privilegedHelperInstalled
+                        ? "Installato"
+                        : "Mancante — esegui sudo ./scripts/install-privileged.sh",
+                    tint: s.privilegedHelperInstalled ? .green : .orange
+                )
+                hotspotDiagnosticRow(
+                    "Daemon",
+                    value: s.hotspotEnabled ? "Fallback attivo" : "Fallback disattivato"
+                )
+                hotspotDiagnosticRow(
+                    "Fallback automatico",
+                    value: s.hotspotDryRun ? "Dry-run (solo simulazione)" : "Reale"
+                )
+                hotspotDiagnosticRow(
+                    "Configurazione daemon",
+                    value: "target \(s.hotspotSsid.isEmpty ? "(vuoto)" : "\"\(s.hotspotSsid)\"") · \(s.hotspotInterface ?? "interfaccia sconosciuta")"
+                )
+                hotspotDiagnosticRow(
+                    "Password",
+                    value: s.hotspotHasLocalPassword == true ? "Salvata in locale" : "Nessuna password locale (usa Keychain)"
+                )
+                hotspotDiagnosticRow(
+                    "Ultimo evento hotspot",
+                    value: hotspotAttemptText(s.hotspotLastEventAt ?? s.hotspotLastAttemptAt)
+                )
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Ultimo esito hotspot (non è lo stato della rete attuale)")
+                        .foregroundStyle(.secondary)
+                    if let result = s.hotspotLastResult {
+                        Text(result)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(hotspotResultTint(s))
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("Nessun tentativo registrato")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                Label("Daemon non raggiungibile: stato hotspot non disponibile", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+            }
+
+            if let err = state.lastError {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Ultimo errore")
+                        .foregroundStyle(.secondary)
+                    Text(err)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            HStack {
+                Button("Aggiorna stato") {
+                    Task { await state.refreshStatus() }
+                }
+                .controlSize(.small)
+                Button("Apri log") {
+                    state.openLogFile()
+                }
+                .controlSize(.small)
+                Spacer()
+            }
+        }
+    }
+
     private var hotspotTab: some View {
         Form {
+            Section("Rete & Password") {
+                TextField("SSID Hotspot", text: $draft.hotspotFallback.ssid)
+                TextField("Interfaccia Wi-Fi", text: $draft.hotspotFallback.wifiInterface)
+                SecureField("Password hotspot (salvata in locale)", text: $draft.hotspotFallback.password)
+                Text("Scrivi qui la password dell'hotspot e premi «Salva e applica». Viene salvata in locale nella config MacChill (permessi 0600) e usata al posto del Keychain di sistema. Lascia vuota per usare il Keychain tramite macchill-power.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Riconnessione automatica Hotspot") {
                 Toggle("Abilita fallback hotspot se manca la rete Wi-Fi", isOn: $draft.hotspotFallback.enabled)
                 Toggle("Dry-Run hotspot (solo log, non cambia rete)", isOn: $draft.hotspotFallback.dryRun)
                 Toggle("Mostra notifica al ripristino connessione", isOn: $draft.hotspotFallback.notifyOnConnect)
-            }
-
-            Section("Rete & Keychain") {
-                TextField("SSID Hotspot", text: $draft.hotspotFallback.ssid)
-                TextField("Interfaccia Wi-Fi", text: $draft.hotspotFallback.wifiInterface)
-                Text("La password viene letta dal Keychain di sistema macOS tramite macchill-power.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             Section("Tempistiche & Batteria") {
@@ -360,14 +490,38 @@ struct SettingsView: View {
                     in: 0...80,
                     step: 5
                 )
+                Stepper(
+                    hotspotMaxAttemptsLabel,
+                    value: $draft.hotspotFallback.maxAttempts,
+                    in: 0...100,
+                    step: 1
+                )
+                Stepper(
+                    hotspotMaxDurationLabel,
+                    value: $draft.hotspotFallback.maxDurationSeconds,
+                    in: 0...7200,
+                    step: 60
+                )
             }
 
             Section("Test") {
-                Button("Connetti ora all'hotspot configurato") {
-                    state.saveAndReloadConfig(draft)
-                    state.runCommand("hotspot", args: ["connect"])
+                HStack(spacing: 8) {
+                    Button("Connetti ora all'hotspot configurato") {
+                        state.saveReloadAndConnectHotspot(draft)
+                    }
+                    .disabled(state.isBusy)
+                    if state.isBusy {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
                 }
+                Text("Salva la configurazione, ricarica il daemon e tenta subito una connessione reale al SSID configurato (anche se il fallback automatico è in dry-run). L'esito e il dettaglio dell'errore compaiono in «Stato & Diagnostica» e nel log.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+
+            hotspotDiagnosticsSection
         }
         .formStyle(.grouped)
     }

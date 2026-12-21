@@ -73,8 +73,12 @@ public struct DaemonStatus: Codable, Sendable {
     public var hotspotEnabled: Bool
     public var hotspotDryRun: Bool
     public var hotspotSsid: String
+    public var hotspotInterface: String?
     public var hotspotLastAttemptAt: Date?
+    public var hotspotLastEventAt: Date?
     public var hotspotLastResult: String?
+    public var hotspotLastOK: Bool?
+    public var hotspotHasLocalPassword: Bool?
 
     public var dieTempCelsius: Double?
     public var memoryPressure: String?
@@ -117,8 +121,12 @@ public struct DaemonStatus: Codable, Sendable {
         hotspotEnabled: Bool,
         hotspotDryRun: Bool,
         hotspotSsid: String,
-        hotspotLastAttemptAt: Date?,
-        hotspotLastResult: String?,
+        hotspotInterface: String? = nil,
+        hotspotLastAttemptAt: Date? = nil,
+        hotspotLastEventAt: Date? = nil,
+        hotspotLastResult: String? = nil,
+        hotspotLastOK: Bool? = nil,
+        hotspotHasLocalPassword: Bool? = nil,
         dieTempCelsius: Double? = nil,
         memoryPressure: String? = nil,
         swapUsedGB: Double? = nil,
@@ -159,8 +167,12 @@ public struct DaemonStatus: Codable, Sendable {
         self.hotspotEnabled = hotspotEnabled
         self.hotspotDryRun = hotspotDryRun
         self.hotspotSsid = hotspotSsid
+        self.hotspotInterface = hotspotInterface
         self.hotspotLastAttemptAt = hotspotLastAttemptAt
+        self.hotspotLastEventAt = hotspotLastEventAt
         self.hotspotLastResult = hotspotLastResult
+        self.hotspotLastOK = hotspotLastOK
+        self.hotspotHasLocalPassword = hotspotHasLocalPassword
         self.dieTempCelsius = dieTempCelsius
         self.memoryPressure = memoryPressure
         self.swapUsedGB = swapUsedGB

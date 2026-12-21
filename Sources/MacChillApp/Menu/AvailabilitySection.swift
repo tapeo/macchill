@@ -99,26 +99,70 @@ struct AvailabilitySection: View {
             isOn: Binding(
                 get: { status.hotspotEnabled },
                 set: { on in state.runCommand("hotspot", args: [on ? "on" : "off"]) }
-            )
-        ) {
-            InlineActionButton(title: "Connetti") {
-                state.runCommand("hotspot", args: ["connect"])
+            ),
+            accessory: {
+                InlineActionButton(title: "Connetti") {
+                    state.runCommand("hotspot", args: ["connect"])
+                }
+                .help("Connetti ora a \(status.hotspotSsid) su \(status.hotspotInterface ?? "interfaccia configurata")")
+            },
+            detail: { hotspotDetail }
+        )
+    }
+
+    @ViewBuilder
+    private var hotspotDetail: some View {
+        if !status.privilegedHelperInstalled || status.hotspotLastResult != nil {
+            VStack(alignment: .leading, spacing: 2) {
+                if !status.privilegedHelperInstalled {
+                    Text("Helper macchill-power mancante: la connessione può fallire")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let result = status.hotspotLastResult {
+                    Text(hotspotAttemptLabel)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text(result)
+                        .font(.caption2)
+                        .foregroundStyle(hotspotResultTint)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
+                        .help(result)
+                }
             }
-            .help("Connetti ora a \(status.hotspotSsid)")
         }
+    }
+
+    private var hotspotAttemptLabel: String {
+        guard let date = status.hotspotLastEventAt ?? status.hotspotLastAttemptAt else {
+            return "Ultimo evento"
+        }
+        return "Ultimo evento: \(date.formatted(date: .abbreviated, time: .standard))"
+    }
+
+    private var hotspotResultTint: Color {
+        guard let ok = status.hotspotLastOK else { return .gray }
+        if ok { return .green }
+        if (status.hotspotLastResult ?? "").lowercased().contains("skipped") { return .orange }
+        return .red
     }
 
     private var hotspotStatus: (text: String, tint: Color?) {
         var parts: [String] = []
         if status.networkOnline {
-            parts.append(status.wifiIPv4 ?? "Online")
+            parts.append("Online \(status.wifiIPv4 ?? "")")
         } else {
             parts.append("Offline da \(AppState.formatDuration(status.offlineSeconds))")
         }
-        parts.append(status.hotspotSsid)
+        if !status.hotspotSsid.isEmpty {
+            parts.append("target: \(status.hotspotSsid)")
+        }
         if status.hotspotDryRun {
             parts.append("simulazione")
         }
-        return (parts.joined(separator: " · "), status.networkOnline ? nil : .orange)
+        let tint: Color? = status.networkOnline ? nil : .orange
+        return (parts.joined(separator: " · "), tint)
     }
 }

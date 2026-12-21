@@ -198,7 +198,8 @@ enum SystemProbes {
     static func runCommand(
         _ executable: String,
         args: [String],
-        timeoutSeconds: TimeInterval = 15
+        timeoutSeconds: TimeInterval = 15,
+        stdinData: Data? = nil
     ) -> CommandResult {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: executable)
@@ -208,12 +209,26 @@ enum SystemProbes {
         let errPipe = Pipe()
         proc.standardOutput = outPipe
         proc.standardError = errPipe
+        let inPipe: Pipe?
+        if stdinData != nil {
+            let pipe = Pipe()
+            proc.standardInput = pipe
+            inPipe = pipe
+        } else {
+            proc.standardInput = FileHandle.nullDevice
+            inPipe = nil
+        }
 
         do {
             try proc.run()
         } catch {
             return CommandResult(exitCode: 127, stdout: "", stderr: error.localizedDescription)
         }
+
+        if let stdinData, let pipe = inPipe {
+            try? pipe.fileHandleForWriting.write(contentsOf: stdinData)
+        }
+        try? inPipe?.fileHandleForWriting.close()
 
         // Drain stdout and stderr concurrently to avoid pipe-buffer deadlocks on large outputs (e.g. `ps`).
         let group = DispatchGroup()

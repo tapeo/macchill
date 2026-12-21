@@ -6,6 +6,9 @@ import MacChillCore
 let shadowFlag = CommandLine.arguments.contains("--shadow")
 
 do {
+    // A client can time out and close its IPC socket while a long hotspot command is
+    // still running; writing the late response must not terminate the daemon.
+    signal(SIGPIPE, SIG_IGN)
     let config = try MacChillConfig.loadOrCreate(shadowIfMissing: shadowFlag)
     let app = NSApplication.shared
     app.setActivationPolicy(.prohibited)

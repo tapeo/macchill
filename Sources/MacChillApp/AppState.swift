@@ -94,7 +94,9 @@ final class AppState {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
-                await self?.refreshStatus()
+                if self?.isBusy != true {
+                    await self?.refreshStatus()
+                }
                 try? await Task.sleep(for: .seconds(5))
             }
         }
@@ -129,9 +131,11 @@ final class AppState {
 
     func runCommand(_ command: String, args: [String] = [], showToast: Bool = true) {
         isBusy = true
+        let sub = args.first?.lowercased() ?? ""
+        let timeout: TimeInterval = (command == "hotspot" && (sub == "connect" || sub == "dry-run")) ? 35 : 5
         Task { [weak self] in
             let result: Result<IPCResponse, Error> = await Task.detached(priority: .userInitiated) {
-                Result { try IPCClient.send(IPCRequest(command: command, args: args)) }
+                Result { try IPCClient.send(IPCRequest(command: command, args: args), timeoutSeconds: timeout) }
             }.value
 
             guard let self else { return }
@@ -168,6 +172,52 @@ final class AppState {
         } catch {
             self.lastError = error.localizedDescription
             self.showTemporaryToast("Errore salvataggio: \(error.localizedDescription)")
+        }
+    }
+
+    /// Save the edited config, wait for the daemon to reload it, then attempt the hotspot
+    /// connection. Chaining these steps in one background task prevents the connect from
+    /// racing ahead of the reload and using stale SSID/interface settings.
+    func saveReloadAndConnectHotspot(_ updated: MacChillConfig) {
+        isBusy = true
+        Task { [weak self] in
+            let result: Result<(IPCResponse, IPCResponse?), Error> = await Task.detached(priority: .userInitiated) {
+                Result {
+                    try updated.save()
+                    let reloadResp = try IPCClient.send(IPCRequest(command: "config", args: ["reload"]), timeoutSeconds: 5)
+                    guard reloadResp.ok else { return (reloadResp, nil) }
+                    let connectResp = try IPCClient.send(IPCRequest(command: "hotspot", args: ["connect"]), timeoutSeconds: 35)
+                    return (reloadResp, connectResp)
+                }
+            }.value
+
+            guard let self else { return }
+            self.isBusy = false
+            switch result {
+            case .success(let (reloadResp, connectResp)):
+                if let s = connectResp?.status ?? reloadResp.status {
+                    self.status = s
+                } else {
+                    await self.refreshStatus()
+                }
+                self.loadLocalConfig()
+                if let connectResp {
+                    if connectResp.ok {
+                        self.lastError = nil
+                        self.showTemporaryToast(connectResp.message)
+                    } else {
+                        self.lastError = connectResp.message
+                        self.showTemporaryToast("Errore hotspot: \(connectResp.message)")
+                    }
+                } else {
+                    self.lastError = reloadResp.message
+                    self.showTemporaryToast("Errore ricarica config: \(reloadResp.message)")
+                }
+            case .failure(let err):
+                self.lastError = err.localizedDescription
+                self.showTemporaryToast("Errore salvataggio: \(err.localizedDescription)")
+                await self.refreshStatus()
+            }
         }
     }
 

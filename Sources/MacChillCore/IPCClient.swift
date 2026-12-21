@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 public enum IPCClient {
-    public static func send(_ request: IPCRequest) throws -> IPCResponse {
+    public static func send(_ request: IPCRequest, timeoutSeconds: TimeInterval = 5) throws -> IPCResponse {
         let socketPath = MacChillPaths.socketPath
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else {
@@ -10,7 +10,11 @@ public enum IPCClient {
         }
         defer { Darwin.close(fd) }
 
-        var timeout = timeval(tv_sec: 5, tv_usec: 0)
+        let clampedTimeout = max(0.1, timeoutSeconds)
+        var timeout = timeval(
+            tv_sec: Int(clampedTimeout),
+            tv_usec: Int32((clampedTimeout - floor(clampedTimeout)) * 1_000_000)
+        )
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
 
@@ -64,11 +68,44 @@ public enum IPCClient {
 
         var respData = Data()
         var chunk = [UInt8](repeating: 0, count: 4096)
+        var gotTerminator = false
         while true {
             let n = Darwin.read(fd, &chunk, chunk.count)
-            if n <= 0 { break }
+            if n < 0 {
+                let err = errno
+                if err == EINTR { continue }
+                if err == EAGAIN || err == EWOULDBLOCK {
+                    throw NSError(
+                        domain: "MacChillIPC",
+                        code: Int(err),
+                        userInfo: [
+                            NSLocalizedDescriptionKey: "Timed out after \(Int(clampedTimeout))s waiting for macchilld"
+                        ]
+                    )
+                }
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(err))
+            }
+            if n == 0 { break }
             respData.append(contentsOf: chunk[0..<n])
-            if respData.contains(0x0A) { break }
+            if respData.contains(0x0A) {
+                gotTerminator = true
+                break
+            }
+        }
+
+        guard !respData.isEmpty else {
+            throw NSError(
+                domain: "MacChillIPC",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "macchilld closed the connection without a response"]
+            )
+        }
+        guard gotTerminator else {
+            throw NSError(
+                domain: "MacChillIPC",
+                code: 3,
+                userInfo: [NSLocalizedDescriptionKey: "macchilld closed the connection before completing the response"]
+            )
         }
 
         let decoder = JSONDecoder()

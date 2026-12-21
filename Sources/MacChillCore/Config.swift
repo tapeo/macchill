@@ -150,35 +150,71 @@ public struct HotspotFallbackConfig: Codable, Sendable {
     public var dryRun: Bool
     public var wifiInterface: String
     public var ssid: String
+    /// Locally stored hotspot password. Empty means use System.keychain via macchill-power.
+    public var password: String
     public var delaySeconds: Int
     public var retrySeconds: Int
     public var minimumBatteryPercent: Int
     public var probeHost: String
     public var probePort: UInt16
     public var notifyOnConnect: Bool
+    /// 0 means unlimited (retry forever until network is back).
+    public var maxAttempts: Int
+    /// 0 means unlimited (retry forever until network is back).
+    public var maxDurationSeconds: Int
 
     public init(
         enabled: Bool = true,
         dryRun: Bool = false,
         wifiInterface: String = "en0",
         ssid: String = "iPhone di Matteo",
+        password: String = "",
         delaySeconds: Int = 15,
         retrySeconds: Int = 30,
         minimumBatteryPercent: Int = 20,
         probeHost: String = "1.1.1.1",
         probePort: UInt16 = 443,
-        notifyOnConnect: Bool = true
+        notifyOnConnect: Bool = true,
+        maxAttempts: Int = 0,
+        maxDurationSeconds: Int = 0
     ) {
         self.enabled = enabled
         self.dryRun = dryRun
         self.wifiInterface = wifiInterface
         self.ssid = ssid
+        self.password = password
         self.delaySeconds = delaySeconds
         self.retrySeconds = retrySeconds
         self.minimumBatteryPercent = minimumBatteryPercent
         self.probeHost = probeHost
         self.probePort = probePort
         self.notifyOnConnect = notifyOnConnect
+        self.maxAttempts = maxAttempts
+        self.maxDurationSeconds = maxDurationSeconds
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled, dryRun, wifiInterface, ssid, password, delaySeconds, retrySeconds
+        case minimumBatteryPercent, probeHost, probePort, notifyOnConnect
+        case maxAttempts, maxDurationSeconds
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = HotspotFallbackConfig()
+        self.enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? defaults.enabled
+        self.dryRun = try c.decodeIfPresent(Bool.self, forKey: .dryRun) ?? defaults.dryRun
+        self.wifiInterface = try c.decodeIfPresent(String.self, forKey: .wifiInterface) ?? defaults.wifiInterface
+        self.ssid = try c.decodeIfPresent(String.self, forKey: .ssid) ?? defaults.ssid
+        self.password = try c.decodeIfPresent(String.self, forKey: .password) ?? defaults.password
+        self.delaySeconds = try c.decodeIfPresent(Int.self, forKey: .delaySeconds) ?? defaults.delaySeconds
+        self.retrySeconds = try c.decodeIfPresent(Int.self, forKey: .retrySeconds) ?? defaults.retrySeconds
+        self.minimumBatteryPercent = try c.decodeIfPresent(Int.self, forKey: .minimumBatteryPercent) ?? defaults.minimumBatteryPercent
+        self.probeHost = try c.decodeIfPresent(String.self, forKey: .probeHost) ?? defaults.probeHost
+        self.probePort = try c.decodeIfPresent(UInt16.self, forKey: .probePort) ?? defaults.probePort
+        self.notifyOnConnect = try c.decodeIfPresent(Bool.self, forKey: .notifyOnConnect) ?? defaults.notifyOnConnect
+        self.maxAttempts = try c.decodeIfPresent(Int.self, forKey: .maxAttempts) ?? defaults.maxAttempts
+        self.maxDurationSeconds = try c.decodeIfPresent(Int.self, forKey: .maxDurationSeconds) ?? defaults.maxDurationSeconds
     }
 }
 
@@ -232,5 +268,10 @@ public struct MacChillConfig: Codable, Sendable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(self)
         try data.write(to: MacChillPaths.configFile, options: .atomic)
+        // Config can contain the locally stored hotspot password: keep it owner-only.
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o600],
+            ofItemAtPath: MacChillPaths.configFile.path
+        )
     }
 }
